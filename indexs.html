@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>مزاد تيك توك - TikTok Auction</title>
+    
+    <!-- مكتبات التشغيل المباشر (React + Tailwind) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- خطوط -->
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&display=swap" rel="stylesheet">
+    
+    <style>
+      body {
+        font-family: 'Cairo', sans-serif;
+        background-color: #0f172a;
+        color: white;
+        margin: 0;
+        overflow-x: hidden;
+      }
+      
+      /* انيميشن */
+      @keyframes float {
+        0%, 100% { transform: translateY(0px); }
+        50% { transform: translateY(-10px); }
+      }
+      .animate-float { animation: float 3s ease-in-out infinite; }
+      
+      @keyframes pulse-red {
+        0%, 100% { box-shadow: 0 0 20px rgba(220, 38, 38, 0.5); border-color: #dc2626; }
+        50% { box-shadow: 0 0 50px rgba(220, 38, 38, 0.9); border-color: #ff8888; }
+      }
+      .snipe-active { animation: pulse-red 1s infinite; }
+
+      @keyframes spin-slow {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
+      }
+      .animate-spin-slow { animation: spin-slow 10s linear infinite; }
+
+      @keyframes popIn {
+        0% { transform: scale(0); opacity: 0; }
+        80% { transform: scale(1.1); opacity: 1; }
+        100% { transform: scale(1); opacity: 1; }
+      }
+      .animate-pop-in { animation: popIn 0.8s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; }
+
+      ::-webkit-scrollbar { width: 8px; }
+      ::-webkit-scrollbar-track { background: #1e293b; }
+      ::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
+      ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+    </style>
+<script type="importmap">
+{
+  "imports": {
+    "react": "https://aistudiocdn.com/react@^19.2.1",
+    "react-dom/": "https://aistudiocdn.com/react-dom@^19.2.1/",
+    "react/": "https://aistudiocdn.com/react@^19.2.1/"
+  }
+}
+</script>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef, useCallback } = React;
+
+        // --- الثوابت ---
+        const INITIAL_TIME_SECONDS = 120; 
+        const SNIPE_DURATION_SECONDS = 20;
+
+        const DEMO_USERS = [
+            { username: 'سلطان_الرياض', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=Felix' },
+            { username: 'الملكة_سارة', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=Aneka' },
+            { username: 'Gamer_Pro', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=Bob' },
+            { username: 'فهد999', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=John' },
+            { username: 'الجوهرة', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=Kitty' },
+        ];
+
+        // 1. Timer Component
+        const TimerDisplay = ({ seconds, state }) => {
+            const formatTime = (secs) => {
+                const m = Math.floor(secs / 60);
+                const s = secs % 60;
+                return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+            };
+
+            const isSnipe = state === 'SNIPE';
+            const isEnded = state === 'ENDED';
+
+            return (
+                <div className="relative w-full flex flex-col justify-center items-center mb-6 z-20">
+                     <div className={`absolute top-0 w-64 h-20 rounded-2xl transform -skew-x-6 border-4 
+                        ${isSnipe ? 'bg-red-700 border-red-400 shadow-[0_0_30px_red]' : 'bg-gradient-to-r from-blue-600 to-indigo-600 border-blue-300 shadow-xl'} z-0 transition-all duration-300`}>
+                    </div>
+                    
+                    <div className="relative z-10 flex flex-col items-center pt-2">
+                        <h2 className="text-6xl font-black tracking-widest drop-shadow-[0_4px_4px_rgba(0,0,0,0.5)] text-white font-[monospace]">
+                            {isEnded ? "انتهى" : formatTime(seconds)}
+                        </h2>
+                    </div>
+                    
+                    {isSnipe && !isEnded && (
+                        <div className="relative z-10 mt-2 animate-bounce bg-yellow-400 text-black font-black text-lg px-6 py-1 rounded-full border-4 border-white shadow-[0_0_20px_rgba(250,204,21,0.6)]">
+                            ⚠️ SNIPE MODE ⚠️
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        // 2. Bidder Component
+        const BidderRow = ({ bidder, rank }) => {
+            const [highlight, setHighlight] = useState(false);
+            const prevCoins = useRef(bidder.coins);
+
+            useEffect(() => {
+                if (bidder.coins > prevCoins.current) {
+                    setHighlight(true);
+                    setTimeout(() => setHighlight(false), 800);
+                }
+                prevCoins.current = bidder.coins;
+            }, [bidder.coins]);
+
+            let containerStyle = "bg-slate-800/90 border-slate-600 text-gray-200";
+            let rankBadge = <span className="font-bold text-gray-400">#{rank}</span>;
+            let scaleClass = "scale-95 opacity-90";
+
+            if (rank === 1) {
+                containerStyle = "bg-gradient-to-l from-yellow-600/90 to-yellow-900/90 border-yellow-400 text-white shadow-[0_0_15px_rgba(234,179,8,0.4)]";
+                rankBadge = <span className="text-3xl animate-bounce">👑</span>;
+                scaleClass = "scale-105 z-10 my-2";
+            } else if (rank === 2) {
+                containerStyle = "bg-gradient-to-l from-slate-400/90 to-slate-600/90 border-slate-300 text-white";
+                rankBadge = <span className="text-2xl">🥈</span>;
+                scaleClass = "scale-100 z-0";
+            } else if (rank === 3) {
+                containerStyle = "bg-gradient-to-l from-orange-700/90 to-orange-900/90 border-orange-400 text-white";
+                rankBadge = <span className="text-2xl">🥉</span>;
+                scaleClass = "scale-100 z-0";
+            }
+
+            return (
+                <div className={`relative w-full transition-all duration-500 ease-out transform ${scaleClass} ${highlight ? 'brightness-125 scale-[1.07]' : ''}`}>
+                    <div className={`relative flex items-center p-2 rounded-2xl border-2 shadow-lg ${containerStyle}`}>
+                        <div className="w-10 flex justify-center shrink-0">{rankBadge}</div>
+                        <div className={`w-14 h-14 rounded-full border-2 overflow-hidden mx-2 shrink-0 ${rank===1 ? 'border-yellow-300 shadow-md' : 'border-white/50'}`}>
+                            <img src={bidder.avatar} alt="Avatar" className="w-full h-full object-cover" />
+                        </div>
+                        <div className="flex-1 overflow-hidden">
+                            <h3 className="font-black text-lg truncate leading-tight">{bidder.username}</h3>
+                            <p className="text-[11px] truncate opacity-90 font-bold text-yellow-100">
+                                {bidder.lastGift ? `أرسل ${bidder.lastGift}` : 'انضم للمزاد'}
+                            </p>
+                        </div>
+                        <div className="flex flex-col items-end px-3">
+                            <span className="text-2xl font-black text-white drop-shadow-md">{bidder.coins}</span>
+                            <span className="text-[10px] uppercase opacity-75">Coins</span>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        // 3. Winner Component
+        const WinnerDisplay = ({ bidder }) => (
+            <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-black/90 rounded-[3rem] backdrop-blur-md animate-pop-in overflow-hidden p-6 text-center">
+                <div className="absolute inset-0 bg-gradient-to-b from-yellow-600/20 to-purple-900/20 animate-pulse"></div>
+                <div className="absolute top-10 left-10 text-4xl animate-bounce">🎉</div>
+                <div className="absolute bottom-10 right-10 text-4xl animate-bounce">✨</div>
+
+                <div className="relative z-10">
+                    <h2 className="text-5xl font-black text-yellow-400 mb-6 drop-shadow-lg">الفـــائـــز 🏆</h2>
+                    <div className="relative w-48 h-48 mx-auto mb-6">
+                        <div className="absolute inset-0 border-4 border-yellow-400 rounded-full animate-ping opacity-40"></div>
+                        <img src={bidder.avatar} className="w-full h-full rounded-full border-8 border-yellow-400 shadow-[0_0_60px_gold] object-cover" />
+                        <div className="absolute -bottom-4 -right-2 bg-yellow-500 text-black font-black w-14 h-14 flex items-center justify-center rounded-full text-2xl border-4 border-white">#1</div>
+                    </div>
+                    <h3 className="text-4xl font-bold text-white mb-2">{bidder.username}</h3>
+                    <div className="inline-block bg-yellow-500 text-black font-black px-8 py-3 rounded-full text-2xl shadow-xl mt-2 transform hover:scale-105 transition-transform">
+                        {bidder.coins} 🪙
+                    </div>
+                </div>
+            </div>
+        );
+
+        // 4. Main App
+        const App = () => {
+            const [gameState, setGameState] = useState('IDLE');
+            const [mainTimer, setMainTimer] = useState(INITIAL_TIME_SECONDS);
+            const [snipeTimer, setSnipeTimer] = useState(SNIPE_DURATION_SECONDS);
+            const [bidders, setBidders] = useState([]);
+            const [bgMode, setBgMode] = useState('normal');
+
+            useEffect(() => {
+                let interval = null;
+                if (gameState === 'RUNNING' || gameState === 'SNIPE') {
+                    interval = setInterval(() => {
+                        if (gameState === 'RUNNING') {
+                            setMainTimer(prev => {
+                                if (prev <= 1) {
+                                    setGameState('SNIPE');
+                                    setSnipeTimer(SNIPE_DURATION_SECONDS);
+                                    return 0;
+                                }
+                                return prev - 1;
+                            });
+                        } else if (gameState === 'SNIPE') {
+                            setSnipeTimer(prev => {
+                                if (prev <= 1) {
+                                    setGameState('ENDED');
+                                    return 0;
+                                }
+                                return prev - 1;
+                            });
+                        }
+                    }, 1000);
+                }
+                return () => clearInterval(interval);
+            }, [gameState]);
+
+            const addBidder = (username, coins, avatarUrl = null, giftName = 'Manual') => {
+                setBidders(prev => {
+                    let newBidders = [...prev];
+                    const idx = newBidders.findIndex(b => b.username === username);
+                    if (idx > -1) {
+                        newBidders[idx].coins += coins;
+                        newBidders[idx].lastGift = giftName;
+                    } else {
+                        newBidders.push({
+                            id: Date.now().toString() + Math.random(),
+                            username,
+                            avatar: avatarUrl || `https://api.dicebear.com/7.x/avataaars/svg?seed=${username}`,
+                            coins,
+                            lastGift: giftName
+                        });
+                    }
+                    return newBidders
+                        .sort((a, b) => b.coins - a.coins)
+                        .map((b, i) => ({ ...b, rank: i + 1 }));
+                });
+            };
+
+            const [manualName, setManualName] = useState('');
+            const [manualCoins, setManualCoins] = useState('');
+            const [modifyAmount, setModifyAmount] = useState('100');
+
+            const handleManualAdd = (e) => {
+                e.preventDefault();
+                if(!manualName || !manualCoins) return;
+                addBidder(manualName, parseInt(manualCoins));
+                setManualName('');
+                setManualCoins('');
+            };
+
+            const modifyBalance = (username, amount) => {
+                addBidder(username, amount, null, amount > 0 ? 'إضافة رصيد' : 'خصم رصيد');
+            };
+
+            const simulateGift = () => {
+                const user = DEMO_USERS[Math.floor(Math.random() * DEMO_USERS.length)];
+                const amount = Math.floor(Math.random() * 500) + 10;
+                addBidder(user.username, amount, user.avatar, 'تجربة');
+            };
+
+            const winner = bidders.length > 0 ? bidders[0] : null;
+
+            const getBgStyle = () => {
+                if (bgMode === 'green') return { backgroundColor: '#00ff00' };
+                if (bgMode === 'transparent') return { backgroundImage: 'linear-gradient(45deg, #ccc 25%, transparent 25%), linear-gradient(-45deg, #ccc 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #ccc 75%), linear-gradient(-45deg, transparent 75%, #ccc 75%)', backgroundSize: '20px 20px', backgroundColor: 'white' };
+                return { backgroundColor: '#111827' };
+            };
+
+            return (
+                <div className="min-h-screen flex flex-col lg:flex-row font-sans text-right" dir="rtl">
+                    
+                    {/* OBS Screen */}
+                    <div className="flex-1 flex flex-col items-center justify-center p-6 bg-black/50 border-l border-gray-700">
+                        <div className="mb-4 bg-black text-gray-400 px-4 py-1 rounded-full text-xs border border-gray-600 font-mono">
+                            🎥 منطقة البث (يتم قصها في OBS)
+                        </div>
+
+                        <div style={getBgStyle()} className="p-10 rounded-3xl border-4 border-dashed border-gray-600 transition-colors duration-300">
+                            <div className={`relative w-[400px] min-h-[600px] bg-slate-900 rounded-[3rem] p-6 border-[8px] overflow-hidden flex flex-col items-center shadow-2xl transition-all duration-300
+                                ${gameState === 'SNIPE' ? 'border-red-600 shadow-red-900/60 snipe-active' : 'border-blue-600 shadow-blue-900/40'}`}>
+                                
+                                <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] opacity-5 pointer-events-none"></div>
+
+                                {gameState === 'ENDED' && winner ? (
+                                    <WinnerDisplay bidder={winner} />
+                                ) : (
+                                    <>
+                                        <TimerDisplay seconds={gameState === 'SNIPE' ? snipeTimer : mainTimer} state={gameState} />
+                                        <div className="w-full flex-1 flex flex-col gap-2 z-10 mt-4 relative">
+                                            {bidders.length === 0 && (
+                                                <div className="text-center text-gray-500 mt-16 opacity-60 animate-pulse border-2 border-dashed border-gray-700 p-6 rounded-2xl">
+                                                    <p className="text-5xl mb-4">🎁</p>
+                                                    <p className="font-bold">المزاد بانتظار الداعمين!</p>
+                                                    <p className="text-sm mt-2">أرسل الهدايا لتظهر هنا</p>
+                                                </div>
+                                            )}
+                                            {bidders.slice(0, 5).map(b => <BidderRow key={b.id} bidder={b} rank={b.rank} />)}
+                                        </div>
+                                    </>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Admin Panel */}
+                    <div className="w-full lg:w-[450px] bg-slate-900 p-6 border-r border-gray-800 shadow-2xl overflow-y-auto h-screen custom-scrollbar">
+                        <header className="mb-8 border-b border-gray-700 pb-4">
+                            <h1 className="text-3xl font-black text-white mb-1 flex items-center gap-2">
+                                🎛️ لوحة التحكم
+                            </h1>
+                            <p className="text-gray-400 text-sm">إدارة المزاد، الوقت، والمشتركين</p>
+                        </header>
+
+                        {/* 1. Game State */}
+                        <section className="bg-slate-800/50 p-5 rounded-2xl mb-6 border border-slate-700">
+                            <h3 className="text-blue-400 font-bold text-sm mb-3">حالة المزاد والوقت</h3>
+                            <div className="grid grid-cols-2 gap-3 mb-4">
+                                {(gameState === 'IDLE' || gameState === 'PAUSED' || gameState === 'ENDED') ? (
+                                    <button onClick={() => {
+                                        if(gameState === 'ENDED') { setBidders([]); setMainTimer(INITIAL_TIME_SECONDS); setSnipeTimer(SNIPE_DURATION_SECONDS); }
+                                        setGameState('RUNNING');
+                                    }} className="bg-green-600 hover:bg-green-500 text-white font-bold py-3 rounded-xl transition-all shadow-[0_4px_0_#166534] active:translate-y-1 active:shadow-none">
+                                        ▶️ ابدأ المزاد
+                                    </button>
+                                ) : (
+                                    <button onClick={() => setGameState('PAUSED')} className="bg-yellow-600 hover:bg-yellow-500 text-white font-bold py-3 rounded-xl transition-all shadow-[0_4px_0_#854d0e] active:translate-y-1 active:shadow-none">
+                                        ⏸️ إيقاف مؤقت
+                                    </button>
+                                )}
+                                <button onClick={() => {
+                                    setGameState('IDLE');
+                                    setMainTimer(INITIAL_TIME_SECONDS);
+                                    setSnipeTimer(SNIPE_DURATION_SECONDS);
+                                    setBidders([]);
+                                }} className="bg-red-600 hover:bg-red-500 text-white font-bold py-3 rounded-xl transition-all shadow-[0_4px_0_#991b1b] active:translate-y-1 active:shadow-none">
+                                    ⏹️ إعادة ضبط
+                                </button>
+                            </div>
+                            <div className="grid grid-cols-3 gap-2 text-xs font-bold">
+                                <button onClick={() => setMainTimer(t => t + 60)} className="bg-slate-700 hover:bg-slate-600 p-3 rounded-lg border border-slate-600 transition-colors">+60ث وقت</button>
+                                <button onClick={() => setSnipeTimer(t => t + 10)} className="bg-slate-700 hover:bg-slate-600 p-3 rounded-lg border border-slate-600 transition-colors text-red-300">+10ث سنايب</button>
+                                <button onClick={() => setSnipeTimer(t => t + 20)} className="bg-slate-700 hover:bg-slate-600 p-3 rounded-lg border border-slate-600 transition-colors text-red-300">+20ث سنايب</button>
+                            </div>
+                        </section>
+
+                        {/* 2. Manual Add */}
+                        <section className="bg-slate-800/50 p-5 rounded-2xl mb-6 border border-slate-700">
+                            <h3 className="text-green-400 font-bold text-sm mb-3">إضافة دعم (يدوي)</h3>
+                            <form onSubmit={handleManualAdd} className="flex gap-2 mb-3">
+                                <input type="text" placeholder="اسم المستخدم" value={manualName} onChange={e => setManualName(e.target.value)} 
+                                    className="flex-1 bg-slate-900 border border-slate-600 rounded-lg px-3 py-2 text-sm text-white focus:border-green-500 outline-none" />
+                                <input type="number" placeholder="القيمة" value={manualCoins} onChange={e => setManualCoins(e.target.value)} 
+                                    className="w-20 bg-slate-900 border border-slate-600 rounded-lg px-3 py-2 text-sm text-white focus:border-green-500 outline-none" />
+                                <button type="submit" className="bg-green-600 text-white px-4 rounded-lg font-bold hover:bg-green-500 shadow-lg">+</button>
+                            </form>
+                            <button onClick={simulateGift} className="w-full bg-purple-900/30 hover:bg-purple-800/50 text-purple-300 text-xs py-2 rounded-lg border border-purple-500/30 transition-colors">
+                                🎲 إضافة دعم عشوائي (للتجربة)
+                            </button>
+                        </section>
+
+                        {/* 3. Manage Bidders */}
+                        {bidders.length > 0 && (
+                            <section className="bg-slate-800/50 p-5 rounded-2xl mb-6 border border-slate-700">
+                                <div className="flex justify-between items-center mb-3">
+                                    <h3 className="text-orange-400 font-bold text-sm">تعديل الأرصدة</h3>
+                                    <div className="flex items-center gap-2 text-xs">
+                                        <span className="text-gray-400">قيمة التعديل:</span>
+                                        <input type="number" value={modifyAmount} onChange={e => setModifyAmount(e.target.value)} className="w-16 bg-slate-900 border border-slate-600 rounded text-center py-1"/>
+                                    </div>
+                                </div>
+                                <div className="space-y-2 max-h-48 overflow-y-auto pr-2 custom-scrollbar">
+                                    {bidders.map(bidder => (
+                                        <div key={bidder.id} className="flex items-center justify-between bg-slate-900 p-2 rounded-lg border border-slate-800">
+                                            <div className="flex items-center gap-2 overflow-hidden">
+                                                <img src={bidder.avatar} className="w-6 h-6 rounded-full"/>
+                                                <span className="text-xs truncate max-w-[80px]" title={bidder.username}>{bidder.username}</span>
+                                                <span className="text-[10px] text-yellow-500 font-mono">({bidder.coins})</span>
+                                            </div>
+                                            <div className="flex gap-1">
+                                                <button onClick={() => modifyBalance(bidder.username, parseInt(modifyAmount))} className="w-6 h-6 bg-green-900/50 text-green-400 rounded hover:bg-green-700 flex items-center justify-center text-xs">+</button>
+                                                <button onClick={() => modifyBalance(bidder.username, -parseInt(modifyAmount))} className="w-6 h-6 bg-red-900/50 text-red-400 rounded hover:bg-red-700 flex items-center justify-center text-xs">-</button>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </section>
+                        )}
+
+                        {/* 4. Background */}
+                        <section className="bg-slate-800/50 p-5 rounded-2xl border border-slate-700">
+                            <h3 className="text-gray-400 font-bold text-sm mb-3">خلفية البث (OBS)</h3>
+                            <div className="flex gap-2 text-xs font-bold">
+                                <button onClick={() => setBgMode('normal')} className={`flex-1 py-2 rounded-lg border transition-all ${bgMode === 'normal' ? 'bg-slate-600 border-white text-white' : 'bg-slate-900 border-slate-700 text-gray-500'}`}>عادي</button>
+                                <button onClick={() => setBgMode('green')} className={`flex-1 py-2 rounded-lg border transition-all ${bgMode === 'green' ? 'bg-green-600 border-white text-white' : 'bg-slate-900 border-slate-700 text-gray-500'}`}>كروما</button>
+                                <button onClick={() => setBgMode('transparent')} className={`flex-1 py-2 rounded-lg border transition-all ${bgMode === 'transparent' ? 'bg-gray-200 border-white text-black' : 'bg-slate-900 border-slate-700 text-gray-500'}`}>شفاف</button>
+                            </div>
+                        </section>
+
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
